@@ -1,0 +1,5 @@
+# Claude-facing docs (never committed)
+claud_docs/
+CLAUDE.md
+
+__pycache__/

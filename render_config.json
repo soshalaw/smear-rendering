@@ -1,0 +1,6 @@
+{
+    "data_dir": "/home/soshala/SMEAR-PhD/SMEAR-DataFiles/_unpublished/ground_truth/sim_data/Carreau",
+    "blend_path": "blender_files/v6/exp_setup/squeeze.blend",
+    "depth": true,
+    "max_time": 10
+}

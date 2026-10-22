@@ -1,0 +1,28 @@
+# smear_rendering env: synthetic data generation.
+#
+# Target environment: conda env `smear_blender`, Python 3.10. Versions are
+# pinned to that env. The perception code (../smearPerception) runs in
+# `smear_ros`: see its requirements.txt.
+#
+# Install:
+#   pip install -r requirements.txt
+#
+# What runs in this env: renderer.py (drives BlenderProc, then writes the videos
+# and the synthetic ROS 2 bag via postprocess.py) and transform_mesh.py.
+# render_data.py itself runs under Blender's bundled Python, a separate
+# interpreter: BlenderProc installs its own packages there, including its own
+# opencv-contrib-python. Do NOT run `blenderproc pip install opencv-python`: it
+# refuses with a RuntimeError, by design. bpy/bmesh come with Blender.
+#
+# create_obj.py (stage 1) needs ParaView's own Python (`pvpython`), not pip.
+
+blenderproc==2.8.0
+rich==15.0.0              # renderer.py progress output
+
+numpy==2.2.5
+scipy==1.15.3             # camera rotations in renderer.py
+h5py==3.12.1              # BlenderProc's HDF5 frames; sim_params.jld2
+# cv2 for the videos (postprocess.py); contrib, the same flavour as smear_ros.
+opencv-contrib-python==4.13.0.92
+# Writes the synthetic ROS 2 bag without a ROS install (postprocess.h5_to_rosbag).
+rosbags==0.11.7
