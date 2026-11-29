@@ -18,6 +18,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from depth_range import DEPTH_MIN_MM, DEPTH_MAX_MM
 
+# The probe's TF frame that smearPerception reads (bag_topics.json, objects.probe).
+INDENTOR_FRAME = "indentor"
+
 
 def _make_writer(path: Path, size, fps: int = 10, is_color: bool = True) -> cv.VideoWriter:
     return cv.VideoWriter(str(path), cv.VideoWriter_fourcc(*'mp4v'), fps, size, isColor=is_color)
@@ -103,7 +106,8 @@ def h5_to_depth(src, dst):
     return True
 
 
-def h5_to_rosbag(output_dir, dst, camera_matrix, fps=10, t0_ns=None, camera_poses=None, camera_quats=None):
+def h5_to_rosbag(output_dir, dst, camera_matrix, fps=10, t0_ns=None, camera_poses=None, camera_quats=None,
+                 indentor_positions=None):
     """Write all cam_* subdirectories into a single ROS 2 bag, in the real ZED layout.
 
     Written with `rosbags` (pure Python), so no ROS install or sourced setup.bash
@@ -120,7 +124,9 @@ def h5_to_rosbag(output_dir, dst, camera_matrix, fps=10, t0_ns=None, camera_pose
       /zed_NNN/left/camera_info  K of the render (same for colour and depth)
       frame_id                   zed_NNN_left_camera_frame
     Plus /tf_static (world -> zed_NNN_left_camera_frame, one per camera), which
-    real bags lack until the cameras are calibrated.
+    real bags lack until the cameras are calibrated. With indentor_positions,
+    also /tf: world -> indentor at every frame's timestamp, as real bags carry the
+    probe from OptiTrack.
 
     Args:
         output_dir: root directory containing cam_000/, cam_001/, ... subdirs
@@ -132,6 +138,9 @@ def h5_to_rosbag(output_dir, dst, camera_matrix, fps=10, t0_ns=None, camera_pose
                       the object origin (cam_t from sim_params), same order as
                       cam_000, cam_001, ... Written as /tf_static transforms.
         camera_quats: list of [x, y, z, w] quaternions, same order as camera_poses.
+        indentor_positions: (N, 3) indentor centre in the world, mm, one row per
+                      frame from frame 0; extra rows (a --max_time render) are
+                      ignored, too few raise.
     """
     import time
     from rosbags.interfaces import (Qos, QosDurability, QosHistory, QosLiveliness,
@@ -155,6 +164,13 @@ def h5_to_rosbag(output_dir, dst, camera_matrix, fps=10, t0_ns=None, camera_pose
                         f"Re-render that directory with --depth (renderer.py defaults "
                         f"to RGB-only), and clear it first if it mixes runs."
                     )
+
+    cam_files  = {d: sorted(d.glob("*.hdf5")) for d in cam_dirs}
+    num_frames = max(len(v) for v in cam_files.values())
+    if indentor_positions is not None:
+        indentor_positions = np.asarray(indentor_positions, dtype=np.float64)
+        if len(indentor_positions) < num_frames:
+            raise ValueError(f"{len(indentor_positions)} indentor positions for {num_frames} frames")
 
     K = np.array(camera_matrix, dtype=np.float64)
     fx, fy = K[0, 0], K[1, 1]
@@ -194,6 +210,8 @@ def h5_to_rosbag(output_dir, dst, camera_matrix, fps=10, t0_ns=None, camera_pose
     with Writer(dst, version=9) as writer:
         tf_conn = writer.add_connection("/tf_static", TFMessage.__msgtype__, typestore=ts,
                                         offered_qos_profiles=[tf_static_qos])
+        tf_dynamic_conn = (writer.add_connection("/tf", TFMessage.__msgtype__, typestore=ts)
+                           if indentor_positions is not None else None)
         conns = {}
         for cam_dir in cam_dirs:
             conns[cam_dir] = {
@@ -219,11 +237,19 @@ def h5_to_rosbag(output_dir, dst, camera_matrix, fps=10, t0_ns=None, camera_pose
             writer.write(tf_conn, t0_ns,
                          ts.serialize_cdr(TFMessage(transforms=transforms), TFMessage.__msgtype__))
 
-        cam_files  = {d: sorted(d.glob("*.hdf5")) for d in cam_dirs}
-        num_frames = max(len(v) for v in cam_files.values())
-
         for frame_idx in range(num_frames):
             ts_ns = t0_ns + frame_idx * dt_ns
+
+            if tf_dynamic_conn is not None:
+                t = indentor_positions[frame_idx] * 1e-3  # mm → m
+                indentor_tf = TransformStamped(
+                    header=Header(stamp=stamp(ts_ns), frame_id="world"),
+                    child_frame_id=INDENTOR_FRAME,
+                    transform=Transform(
+                        translation=Vector3(x=float(t[0]), y=float(t[1]), z=float(t[2])),
+                        rotation=Quaternion(x=0.0, y=0.0, z=0.0, w=1.0)))
+                writer.write(tf_dynamic_conn, ts_ns,
+                             ts.serialize_cdr(TFMessage(transforms=[indentor_tf]), TFMessage.__msgtype__))
 
             for cam_dir in cam_dirs:
                 files = cam_files[cam_dir]

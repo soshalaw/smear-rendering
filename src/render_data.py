@@ -25,7 +25,7 @@ def _script_dir():
 # sibling imports below.
 sys.path.insert(0, str(_script_dir()))
 
-from sim_io import read_file_auto, write_json, read_csv
+from sim_io import read_file_auto, write_json, read_csv, read_trajectory, TRAJECTORY_FILE
 from depth_range import DEPTH_MIN_MM, DEPTH_MAX_MM
 
 
@@ -249,6 +249,22 @@ def move_obj(obj, ref, off_set, fps, t_offset=0):
         else:
             frame = t_offset + 1 + fps*i_frame
         
+def apply_trajectory(origin, positions):
+    """Show the indentor and key it at origin + positions[i] (mm) on frame i + 1."""
+    indentor = bpy.data.objects.get("Indentor")
+    if indentor is None:
+        raise RuntimeError("the scene has no 'Indentor' object; render indentor runs with "
+                           "blender_files/v6/exp_setup/indentation.blend")
+    for i, p in enumerate(positions):
+        indentor.location = (origin.x + p[0], origin.y + p[1], origin.z + p[2])
+        indentor.keyframe_insert(data_path="location", frame=i + 1)
+    # One key per frame; CONSTANT stops Blender easing between them.
+    for fcurve in indentor.animation_data.action.fcurves:
+        for keyframe in fcurve.keyframe_points:
+            keyframe.interpolation = 'CONSTANT'
+    indentor.hide_render = False
+
+
 def load_objs(blend_path):
 
     with bpy.data.libraries.load(str(blend_path), link=False) as (data_from, data_to):
@@ -285,6 +301,16 @@ def render_frames(mesh_path, output_dir, blend_path, camMatrix, obj_cam_T_list, 
     spec_pose = target_obj.matrix_world.to_translation() 
 
     play_dough_sequence, end_frame, END_FRAME_CHANGE = render_scene(mesh_path, ref_location, ref_rotation, fps, t_offset, max_frames)
+
+    # An indentor run (make_indentor_run.py): one trajectory row per dough frame.
+    trajectory = Path(mesh_path, TRAJECTORY_FILE)
+    if trajectory.is_file():
+        positions = read_trajectory(trajectory)
+        n_frames = len(read_mesh(Path(mesh_path, "Blender_obj")))
+        if len(positions) != n_frames:
+            raise RuntimeError(f"{trajectory} has {len(positions)} frames but Blender_obj has "
+                               f"{n_frames}; make the run again with make_indentor_run.py")
+        apply_trajectory(ref_location, positions[:max_frames])
 
     move_obj(target_obj, h, (ref_location.z-target_obj_pose.z), fps, t_offset)
     cyl_T = play_dough_sequence.matrix_basis.to_translation()
@@ -391,6 +417,9 @@ def main():
     camMatrix = data['camera_matrix']
     num_cameras = data.get("num_cameras", 1)
     z_rotations = data.get("z_angle_list", [0.0])
+    if Path(args.mesh_path, TRAJECTORY_FILE).is_file() and list(z_rotations) != [0.0]:
+        # The trajectory is not rotated with the specimen.
+        raise ValueError(f"an indentor run needs z_angle_list [0.0], not {z_rotations}")
 
     for i in range(num_cameras):
         key = f'obj_pose_{i+1}'

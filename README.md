@@ -137,6 +137,66 @@ render directory `cam_NNN` as camera `zed_NNN`:
 `postprocess.py` also runs on its own over one `cam_NNN` folder:
 `python src/postprocess.py --mode h5|depth --src <cam_NNN dir>`.
 
+## Indentor runs
+
+A rigid indentor (a Ø 30 mm sphere, 3D-printed plastic) pressing a rigid dough,
+for testing how perception handles the regions the indentor hides from the
+cameras. The scene is `blender_files/v6/exp_setup/indentation.blend`:
+`squeeze.blend` plus a sphere `Indentor`, hidden unless a run moves it. The same
+sphere is `indentor.obj` beside it (mm, centred, triangles), the geometry for the
+run generator and for perception. Make both again with
+
+```bash
+~/blender/blender-4.2.1-linux-x64/blender --background --python-exit-code 1 \
+    --python src/make_indentation_blend.py -- [--radius 15]
+```
+
+A run is a dataset folder like any other plus `indentor_trajectory.csv` (one row
+per frame: `frame,t_s,x_mm,y_mm,z_mm,phase`, the sphere centre relative to the
+specimen origin) and `indentor.obj`. `make_indentor_run.py` writes one (env
+`smear_ros`, which has Open3D); every frame is a copy of the same dough mesh:
+
+```bash
+python src/make_indentor_run.py --dough <dough.obj> --sim-params <sim_params.json> \
+    --out <new run folder> [--presses top,+y,-y] [--depth 5] [--clearance 5] \
+    [--side-height <mm>] [--press-step 1] [--move-step 5] [--hold 5]
+```
+
+Each press runs along a line through the dough's horizontal centre (`top`
+downwards; `+y` from the +y side towards -y, likewise `-y`, `+x`, `-x`), starting
+`--clearance` mm before the surface and going `--depth` mm past it; moves between
+presses keep `--clearance` mm outside the dough's bounding cylinder. Any
+trajectory file with the same columns works too, one row per OBJ frame.
+
+The first run is `SMEAR-DataFiles/indentor_render/carreau5_rigid_top_py_my`:
+the Carreau/5 step-0 cylinder with the default presses, 122 frames (12.1 s).
+It is rendered (2026-11-28): HDF5, videos and `render.bag` are in its
+`data/img_data/view_1/`. Render a run like any dataset, with the indentation
+scene and `--depth`:
+
+```bash
+# env smear_blender, repo root
+blenderproc run src/render_data.py --mesh_path <run>/data --output_dir <run>/data/img_data \
+    --blend_path blender_files/v6/exp_setup/indentation.blend --depth
+# env smear_ros (smear_blender may lack h5py): videos and render.bag
+python -c "import sys; sys.path.insert(0, 'src'); from renderer import post_process; \
+from rich.console import Console; post_process('<run>/data/img_data', '<run>/data', Console())"
+```
+
+or `python src/renderer.py --data_dir SMEAR-DataFiles/indentor_render --blend_path
+blender_files/v6/exp_setup/indentation.blend --depth --max_time 12.2` where
+`smear_blender` has h5py. Keep the `--max_time`: `render_config.json` sets 10 s,
+which would cut the run at frame 100.
+The first run took 1 h 49 min on a laptop RTX A2000 (4 cameras × 122 frames)
+and gave 1.6 GB of HDF5 and a 12 GB bag; post-processing took a few minutes. The bag then also carries `/tf`: world → `indentor` at every frame's
+timestamp (metres, no rotation), the frame smearPerception reads as the probe.
+HDF5 files are numbered by Blender frame, which starts at 1: trajectory frame
+`i` is `{i+1:04d}.hdf5`.
+
+A run with a trajectory refuses to render with a scene that has no `Indentor`,
+or when the trajectory and `Blender_obj/` have different frame counts. Runs
+without `indentor_trajectory.csv` render exactly as before.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

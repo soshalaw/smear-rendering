@@ -21,6 +21,25 @@ def read_csv(filename):
         return list(csv.reader(f))
 
 
+# An indentor run's trajectory, beside sim_params.json (make_indentor_run.py).
+TRAJECTORY_FILE = 'indentor_trajectory.csv'
+
+
+def read_trajectory(path):
+    """Indentor centre per frame from indentor_trajectory.csv, as an (N, 3) array in mm.
+
+    Positions are relative to the specimen origin (SpecimenAxes, cyl_T); written by
+    make_indentor_run.py, one row per rendered frame.
+    """
+    with open(path, newline='') as f:
+        rows = list(csv.DictReader(f))
+    if not rows:
+        raise ValueError(f"{path} has no frames")
+    if [int(row['frame']) for row in rows] != list(range(len(rows))):
+        raise ValueError(f"{path}: the frame column must run 0..{len(rows) - 1} without gaps")
+    return np.array([[float(row['x_mm']), float(row['y_mm']), float(row['z_mm'])] for row in rows])
+
+
 def read_json(path):
     """Read a JSON file and return the parsed data."""
     import re

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from rich.console import Console
 
-from sim_io import read_file_auto, read_json
+from sim_io import TRAJECTORY_FILE, read_file_auto, read_json, read_trajectory
 from postprocess import h5_to_vid, h5_to_depth, h5_to_rosbag
 
 # Fallback values for any argument not given on the command line.
@@ -76,6 +76,10 @@ def post_process(output_dir, mesh_path, console):
         # Fallback for older datasets that predate cam_rotations.
         camera_quats = [_look_at_quat(pose, poi) for pose in camera_poses]
 
+    # An indentor run (make_indentor_run.py): positions relative to the specimen origin.
+    trajectory = Path(mesh_path, TRAJECTORY_FILE)
+    indentor_positions = read_trajectory(trajectory) + cyl_T if trajectory.is_file() else None
+
     # view_<n>/rgb_input/, 1-based, matching smearFEM.jl's write_2d_data layout.
     # Sorted numerically so view_10 lands after view_9, not between view_1 and 2.
     view_dirs = sorted(
@@ -126,7 +130,8 @@ def post_process(output_dir, mesh_path, console):
         console.print(f"[cyan]  Writing rosbag → {bag_path}[/]")
         try:
             h5_to_rosbag(rgb_dir, bag_path, K, fps=fps, t0_ns=t0_ns,
-                         camera_poses=camera_poses, camera_quats=camera_quats)
+                         camera_poses=camera_poses, camera_quats=camera_quats,
+                         indentor_positions=indentor_positions)
         except Exception as e:
             # One view's failed bag should not stop the remaining views.
             traceback.print_exc()
